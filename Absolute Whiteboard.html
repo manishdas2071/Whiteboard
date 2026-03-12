@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Advanced Whiteboard</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" />
+
+<style>
+body, html{
+margin:0;
+padding:0;
+width:100%;
+height:100%;
+overflow:hidden;
+font-family:'Courier New', Courier, monospace;
+background:#f4f4f0;
+color:#111;
+}
+
+#app-container{
+display:flex;
+flex-direction:column;
+height:100vh;
+}
+
+.toolbar{
+display:flex;
+justify-content:space-between;
+align-items:center;
+padding:10px 20px;
+background:#fafafa;
+border-bottom:3px solid #111;
+z-index:10;
+position:relative;
+}
+
+.tool-group{
+display:flex;
+align-items:center;
+gap:8px;
+}
+
+.divider{
+width:3px;
+height:28px;
+background:#111;
+margin:0 8px;
+}
+
+.tool-btn{
+background:#fff;
+border:2px solid #111;
+cursor:pointer;
+color:#111;
+padding:8px;
+border-radius:4px;
+display:flex;
+align-items:center;
+justify-content:center;
+transition:all .1s ease;
+box-shadow:2px 2px 0px #111;
+}
+
+.tool-btn:active{
+box-shadow:0 0 0 #111;
+transform:translate(2px,2px);
+}
+
+.tool-btn.active{
+background:#ffde59;
+box-shadow:2px 2px 0px #111 inset;
+transform:translate(2px,2px);
+}
+
+#settings-panel{
+display:none;
+position:absolute;
+top:60px;
+right:20px;
+background:#fff;
+border:3px solid #111;
+padding:15px;
+box-shadow:6px 6px 0px #111;
+z-index:20;
+flex-direction:column;
+gap:15px;
+}
+
+#settings-panel.show{
+display:flex;
+}
+
+.color-picker{
+display:flex;
+gap:5px;
+}
+
+.color-btn{
+width:24px;
+height:24px;
+border:2px solid #111;
+cursor:pointer;
+border-radius:50%;
+}
+
+#canvas-wrapper{
+flex-grow:1;
+position:relative;
+background:#fff;
+}
+
+#canvas-wrapper.show-grid{
+background-size:25px 25px;
+background-image:
+linear-gradient(to right,#e0e0e0 1px,transparent 1px),
+linear-gradient(to bottom,#e0e0e0 1px,transparent 1px);
+}
+
+#whiteboard{
+position:absolute;
+top:0;
+left:0;
+cursor:crosshair;
+}
+</style>
+</head>
+
+<body>
+
+<div id="app-container">
+
+<div class="toolbar">
+
+<div class="tool-group">
+<button class="tool-btn" id="clear-btn"><span class="material-symbols-outlined">delete</span></button>
+
+<div class="divider"></div>
+
+<button class="tool-btn" id="eraser-btn"><span class="material-symbols-outlined">ink_eraser</span></button>
+<button class="tool-btn active" id="pen-btn"><span class="material-symbols-outlined">edit</span></button>
+<button class="tool-btn" id="highlighter-btn"><span class="material-symbols-outlined">border_color</span></button>
+
+<div class="divider"></div>
+
+<button class="tool-btn" id="grid-btn"><span class="material-symbols-outlined">grid_on</span></button>
+</div>
+
+<div class="tool-group">
+<button class="tool-btn" id="undo-btn"><span class="material-symbols-outlined">undo</span></button>
+<button class="tool-btn" id="redo-btn"><span class="material-symbols-outlined">redo</span></button>
+<button class="tool-btn" id="fullscreen-btn"><span class="material-symbols-outlined">fullscreen</span></button>
+<button class="tool-btn" id="more-btn"><span class="material-symbols-outlined">more_vert</span></button>
+</div>
+
+</div>
+
+<div id="settings-panel">
+
+<div>
+<label><strong>Color:</strong></label>
+<div class="color-picker" id="color-picker">
+<div class="color-btn" style="background:#d0f407" data-color="#d0f407"></div>
+<div class="color-btn" style="background:#28b1e7" data-color="#28b1e7"></div>
+<div class="color-btn" style="background:#111111" data-color="#111111"></div>
+<div class="color-btn" style="background:#e639cf" data-color="#e639cf"></div>
+<div class="color-btn" style="background:#e63946" data-color="#e63946"></div>
+<div class="color-btn" style="background:#2a9d8f" data-color="#2a9d8f"></div>
+<div class="color-btn" style="background:#4361ee" data-color="#4361ee"></div>
+</div>
+</div>
+
+<div>
+<label><strong>Size:</strong> <span id="size-label">3</span>px</label><br>
+<input type="range" id="size-slider" min="1" max="50" value="3" style="width:100%">
+</div>
+
+</div>
+
+<div id="canvas-wrapper">
+<canvas id="whiteboard"></canvas>
+</div>
+
+</div>
+
+<script>
+
+const canvas=document.getElementById('whiteboard');
+const ctx=canvas.getContext('2d',{willReadFrequently:true});
+const canvasWrapper=document.getElementById('canvas-wrapper');
+
+let isDrawing=false;
+let currentTool='pen';
+let strokeColor='#111111';
+let strokeWidth=3;
+
+let undoStack=[];
+let redoStack=[];
+
+function resizeCanvas(){
+
+const tempImg=new Image();
+tempImg.src=canvas.toDataURL();
+
+canvas.width=canvasWrapper.clientWidth;
+canvas.height=canvasWrapper.clientHeight;
+
+tempImg.onload=()=>{
+ctx.drawImage(tempImg,0,0);
+if(undoStack.length===0)saveState();
+}
+}
+
+window.addEventListener('resize',resizeCanvas);
+resizeCanvas();
+
+function saveState(){
+undoStack.push(canvas.toDataURL());
+redoStack=[];
+}
+
+function restoreState(stackToPop,stackToPush){
+
+if(stackToPop.length>0){
+
+stackToPush.push(canvas.toDataURL());
+
+const imgData=stackToPop.pop();
+const img=new Image();
+
+img.src=imgData;
+
+img.onload=()=>{
+ctx.clearRect(0,0,canvas.width,canvas.height);
+ctx.drawImage(img,0,0);
+};
+
+}
+
+}
+
+canvas.addEventListener('mousedown',e=>{
+isDrawing=true;
+ctx.beginPath();
+ctx.moveTo(e.offsetX,e.offsetY);
+});
+
+canvas.addEventListener('mousemove',e=>{
+
+if(!isDrawing)return;
+
+ctx.lineTo(e.offsetX,e.offsetY);
+
+ctx.lineCap='round';
+ctx.lineJoin='round';
+
+if(currentTool==='eraser'){
+
+ctx.globalCompositeOperation="destination-out";
+ctx.lineWidth=strokeWidth*5;
+
+}
+
+else if(currentTool==='highlighter'){
+
+ctx.globalCompositeOperation="source-over";
+ctx.strokeStyle=strokeColor;
+ctx.lineWidth=strokeWidth*4;
+ctx.globalAlpha=0.05;
+
+}
+
+else{
+
+ctx.globalCompositeOperation="source-over";
+ctx.strokeStyle=strokeColor;
+ctx.lineWidth=strokeWidth;
+ctx.globalAlpha=1;
+
+}
+
+ctx.stroke();
+
+});
+
+const stopDrawing=()=>{
+
+if(isDrawing){
+
+isDrawing=false;
+
+ctx.globalAlpha=1;
+ctx.globalCompositeOperation="source-over";
+
+saveState();
+
+}
+
+};
+
+canvas.addEventListener('mouseup',stopDrawing);
+canvas.addEventListener('mouseout',stopDrawing);
+
+const tools=['eraser','pen','highlighter'];
+
+tools.forEach(tool=>{
+
+document.getElementById(`${tool}-btn`).addEventListener('click',e=>{
+
+currentTool=tool;
+
+document.querySelectorAll('.tool-btn').forEach(btn=>btn.classList.remove('active'));
+e.currentTarget.classList.add('active');
+
+});
+
+});
+
+document.getElementById('grid-btn').addEventListener('click',e=>{
+canvasWrapper.classList.toggle('show-grid');
+e.currentTarget.classList.toggle('active');
+});
+
+document.getElementById('clear-btn').addEventListener('click',()=>{
+ctx.clearRect(0,0,canvas.width,canvas.height);
+saveState();
+});
+
+document.getElementById('undo-btn').addEventListener('click',()=>restoreState(undoStack,redoStack));
+document.getElementById('redo-btn').addEventListener('click',()=>restoreState(redoStack,undoStack));
+
+document.getElementById('fullscreen-btn').addEventListener('click',()=>{
+if(!document.fullscreenElement){
+document.documentElement.requestFullscreen();
+}else{
+document.exitFullscreen();
+}
+});
+
+const settingsPanel=document.getElementById('settings-panel');
+
+document.getElementById('more-btn').addEventListener('click',()=>{
+settingsPanel.classList.toggle('show');
+});
+
+document.querySelectorAll('.color-btn').forEach(btn=>{
+
+btn.addEventListener('click',e=>{
+
+strokeColor=e.target.dataset.color;
+
+document.querySelectorAll('.color-btn').forEach(b=>b.style.transform='scale(1)');
+e.target.style.transform='scale(1.2)';
+
+});
+
+});
+
+const sizeSlider=document.getElementById('size-slider');
+const sizeLabel=document.getElementById('size-label');
+
+sizeSlider.addEventListener('input',e=>{
+strokeWidth=e.target.value;
+sizeLabel.textContent=strokeWidth;
+});
+
+</script>
+
+</body>
+</html>
